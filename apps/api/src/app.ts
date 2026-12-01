@@ -18,6 +18,7 @@ import { logsRouter } from './routes/logs.js';
 import { statsRouter } from './routes/stats.js';
 import { projectsRouter } from './routes/projects.js';
 import { tagsRouter } from './routes/tags.js';
+import { metricsMiddleware } from './middleware/metrics.js';
 
 export function createApp(): Application {
   const app = express();
@@ -35,6 +36,8 @@ export function createApp(): Application {
   app.use(cookieParser());
 
   app.use(rateLimiter);
+
+  app.use(metricsMiddleware);
 
   app.use(checkRouter);
 
