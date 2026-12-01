@@ -1,3 +1,8 @@
+x-api-resources: &api-resources
+  limits:
+    cpus: '0.50'
+    memory: 256M
+
 services:
   api:
     image: ghcr.io/sabarish-codes/dev-log/api:${TAG:?TAG is required}
@@ -5,12 +10,16 @@ services:
     restart: unless-stopped
     expose:
       - '3000'
+    deploy:
+      resources: *api-resources
     healthcheck:
       test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:3000/health']
       interval: 60s
       timeout: 5s
       retries: 3
       start_period: 20s
+    networks:
+      - devlog_net
 
   nginx:
     image: ghcr.io/sabarish-codes/dev-log/nginx:${TAG:?TAG is required}
@@ -22,3 +31,9 @@ services:
       - /etc/letsencrypt:/etc/letsencrypt:ro
     depends_on:
       - api
+    networks:
+      - devlog_net
+
+networks:
+  devlog_net:
+    name: devlog_net

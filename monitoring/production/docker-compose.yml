@@ -6,16 +6,18 @@ services:
     container_name: production-prometheus
     restart: unless-stopped
     environment:
-      API_HOST: ${API_HOST}
+      API_HOST: ${API_HOST:-api:3000}
     volumes:
       - prometheus_data:/prometheus
+    networks:
+      - devlog_net
 
   grafana:
     image: grafana/grafana:13.2.3
     container_name: production-grafana
     restart: unless-stopped
     ports:
-      - '3000:3000'
+      - '127.0.0.1:3001:3000'
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD}
@@ -24,7 +26,13 @@ services:
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
     depends_on:
       - prometheus
+    networks:
+      - devlog_net
 
 volumes:
   prometheus_data:
   grafana_data:
+
+networks:
+  devlog_net:
+    external: true
