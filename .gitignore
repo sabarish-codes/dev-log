@@ -25,4 +25,4 @@ coverage/
 Thumbs.db
 
 # Benchmark raw k6 streams
-benchmarks/**/raw.json
+benchmarks/**/*.json
