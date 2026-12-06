@@ -23,3 +23,6 @@ coverage/
 # OS
 .DS_Store
 Thumbs.db
+
+# Benchmark raw k6 streams
+benchmarks/**/raw.json
