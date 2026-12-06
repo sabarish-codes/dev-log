@@ -1,0 +1,31 @@
+# 03-deep-page (100k)
+# Why slow: Large OFFSET 4990 without a (user_id, date DESC, id DESC) index or keyset pagination forces Postgres to fetch, sort, and discard 4,990 rows per request.
+
+Limit  (cost=7238.93..7240.09 rows=10 width=273) (actual time=295.656..308.295 rows=10 loops=1)
+  Buffers: shared hit=3292
+  ->  Gather Merge  (cost=6656.72..13505.06 rows=58696 width=273) (actual time=288.211..307.663 rows=5000 loops=1)
+        Workers Planned: 2
+        Workers Launched: 2
+        Buffers: shared hit=3292
+        ->  Sort  (cost=5656.69..5730.06 rows=29348 width=273) (actual time=255.284..255.954 rows=1820 loops=3)
+              Sort Key: l.date DESC, l.id DESC
+              Sort Method: top-N heapsort  Memory: 3405kB
+              Buffers: shared hit=3292
+              Worker 0:  Sort Method: quicksort  Memory: 3635kB
+              Worker 1:  Sort Method: top-N heapsort  Memory: 3430kB
+              ->  Hash Left Join  (cost=3.25..3706.86 rows=29348 width=273) (actual time=0.477..69.751 rows=23361 loops=3)
+                    Hash Cond: (l.project_id = p.id)
+                    Buffers: shared hit=3204
+                    ->  Parallel Seq Scan on logs l  (cost=0.00..3623.63 rows=29348 width=260) (actual time=0.018..32.393 rows=23361 loops=3)
+                          Filter: (user_id = '1'::bigint)
+                          Rows Removed by Filter: 9973
+                          Buffers: shared hit=3103
+                    ->  Hash  (cost=2.00..2.00 rows=100 width=21) (actual time=0.081..0.083 rows=100 loops=3)
+                          Buckets: 1024  Batches: 1  Memory Usage: 14kB
+                          Buffers: shared hit=3
+                          ->  Seq Scan on projects p  (cost=0.00..2.00 rows=100 width=21) (actual time=0.032..0.044 rows=100 loops=3)
+                                Buffers: shared hit=3
+Planning:
+  Buffers: shared hit=4
+Planning Time: 0.362 ms
+Execution Time: 309.227 ms

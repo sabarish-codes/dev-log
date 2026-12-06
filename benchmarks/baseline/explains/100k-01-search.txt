@@ -1,0 +1,31 @@
+# 01-search (100k)
+# Why slow: Leading-wildcard ILIKE (%word%) across 4 text columns cannot use a B-tree index, forcing a full scan of the heavy user rows plus an in-memory sort.
+
+Limit  (cost=5521.97..5523.13 rows=10 width=273) (actual time=753.044..758.304 rows=10 loops=1)
+  Buffers: shared hit=3292
+  ->  Gather Merge  (cost=5521.97..6117.01 rows=5100 width=273) (actual time=753.023..758.280 rows=10 loops=1)
+        Workers Planned: 2
+        Workers Launched: 2
+        Buffers: shared hit=3292
+        ->  Sort  (cost=4521.94..4528.32 rows=2550 width=273) (actual time=699.802..699.805 rows=7 loops=3)
+              Sort Key: l.date DESC, l.id DESC
+              Sort Method: top-N heapsort  Memory: 32kB
+              Buffers: shared hit=3292
+              Worker 0:  Sort Method: top-N heapsort  Memory: 32kB
+              Worker 1:  Sort Method: top-N heapsort  Memory: 31kB
+              ->  Hash Left Join  (cost=3.25..4466.84 rows=2550 width=273) (actual time=0.465..697.493 rows=1788 loops=3)
+                    Hash Cond: (l.project_id = p.id)
+                    Buffers: shared hit=3204
+                    ->  Parallel Seq Scan on logs l  (cost=0.00..4456.64 rows=2550 width=260) (actual time=0.083..695.302 rows=1788 loops=3)
+                          Filter: ((user_id = '1'::bigint) AND ((title ~~* '%docker%'::text) OR (error_msg ~~* '%docker%'::text) OR (what_happened ~~* '%docker%'::text) OR (fix_takeaway ~~* '%docker%'::text)) AND ((title ~~* '%postgres%'::text) OR (error_msg ~~* '%postgres%'::text) OR (what_happened ~~* '%postgres%'::text) OR (fix_takeaway ~~* '%postgres%'::text)))
+                          Rows Removed by Filter: 31546
+                          Buffers: shared hit=3103
+                    ->  Hash  (cost=2.00..2.00 rows=100 width=21) (actual time=0.060..0.060 rows=100 loops=3)
+                          Buckets: 1024  Batches: 1  Memory Usage: 14kB
+                          Buffers: shared hit=3
+                          ->  Seq Scan on projects p  (cost=0.00..2.00 rows=100 width=21) (actual time=0.017..0.027 rows=100 loops=3)
+                                Buffers: shared hit=3
+Planning:
+  Buffers: shared hit=231
+Planning Time: 5.724 ms
+Execution Time: 758.709 ms

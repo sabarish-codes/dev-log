@@ -1,0 +1,19 @@
+# 04-count (100k)
+# Why slow: Every paginated GET /logs executes an exact COUNT(*) over all matching rows with ILIKE filters, scanning all heavy-user rows a second time.
+
+Finalize Aggregate  (cost=5150.11..5150.12 rows=1 width=4) (actual time=161.714..166.572 rows=1 loops=1)
+  Buffers: shared hit=3103
+  ->  Gather  (cost=5149.89..5150.10 rows=2 width=8) (actual time=90.320..166.557 rows=3 loops=1)
+        Workers Planned: 2
+        Workers Launched: 2
+        Buffers: shared hit=3103
+        ->  Partial Aggregate  (cost=4149.89..4149.90 rows=1 width=8) (actual time=83.346..83.348 rows=1 loops=3)
+              Buffers: shared hit=3103
+              ->  Parallel Seq Scan on logs l  (cost=0.00..4144.26 rows=2252 width=0) (actual time=0.045..83.084 rows=1706 loops=3)
+                    Filter: ((user_id = '1'::bigint) AND (type = 'error'::text) AND ((title ~~* '%postgres%'::text) OR (error_msg ~~* '%postgres%'::text) OR (what_happened ~~* '%postgres%'::text) OR (fix_takeaway ~~* '%postgres%'::text)))
+                    Rows Removed by Filter: 31628
+                    Buffers: shared hit=3103
+Planning:
+  Buffers: shared hit=6
+Planning Time: 2.253 ms
+Execution Time: 170.493 ms
