@@ -8,6 +8,7 @@ export default [
       'build/**',
       'coverage/**',
       '.turbo/**',
+      'benchmarks/**/*.{js,mjs,ts}',
     ],
   },
 

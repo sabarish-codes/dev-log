@@ -11,7 +11,13 @@
     "test": "turbo test",
     "format:check": "prettier --check .",
     "format": "prettier --write .",
-    "prepare": "husky"
+    "prepare": "husky",
+    "bench:up": "node benchmarks/baseline/up.mjs",
+    "bench:down": "docker compose -p devlog-bench --env-file benchmarks/baseline/bench.env -f docker-compose.bench.yml down -v",
+    "bench:seed": "tsx --env-file=benchmarks/baseline/bench.env benchmarks/baseline/seed.ts",
+    "bench:smoke": "node benchmarks/baseline/run.mjs smoke",
+    "bench:run": "node benchmarks/baseline/run.mjs",
+    "bench:explain": "tsx --env-file=benchmarks/baseline/bench.env benchmarks/baseline/explain.ts"
   },
   "devDependencies": {
     "@commitlint/cli": "^21.2.3",
