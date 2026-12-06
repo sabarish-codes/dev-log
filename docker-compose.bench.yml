@@ -1,0 +1,95 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: devlog_bench
+    ports:
+      - '127.0.0.1:5434:5432'
+    volumes:
+      - bench_postgres_data:/var/lib/postgresql/data
+    deploy:
+      resources:
+        limits:
+          cpus: '${BENCH_API_PG_CPUS:-1.0}'
+          memory: '${BENCH_PG_MEM:-1024M}'
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d devlog_bench']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    restart: unless-stopped
+    ports:
+      - '127.0.0.1:3000:3000'
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/devlog_bench
+      REDIS_URL: redis://redis:6379
+      LOG_LEVEL: info
+      CORS_ORIGIN: http://localhost:5173
+      JWT_ACCESS_SECRET: benchmark-secret-key-at-least-32-chars-long
+      JWT_ACCESS_EXPIRES_IN: 1h
+      REFRESH_TOKEN_TTL_DAYS: 7
+      DISABLE_RATE_LIMIT: 'true'
+    deploy:
+      resources:
+        limits:
+          cpus: '${BENCH_API_CPUS:-1.0}'
+          memory: '${BENCH_API_MEM:-512M}'
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://127.0.0.1:3000/check']
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  prometheus:
+    image: prom/prometheus:v3.15.0
+    restart: unless-stopped
+    ports:
+      - '127.0.0.1:9091:9090'
+    volumes:
+      - ./benchmarks/baseline/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - bench_prometheus_data:/prometheus
+    depends_on:
+      - api
+
+  grafana:
+    image: grafana/grafana:13.2.3
+    restart: unless-stopped
+    ports:
+      - '127.0.0.1:3002:3000'
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+    volumes:
+      - bench_grafana_data:/var/lib/grafana
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+    depends_on:
+      - prometheus
+
+volumes:
+  bench_postgres_data:
+  bench_prometheus_data:
+  bench_grafana_data:
