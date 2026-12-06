@@ -6,4 +6,5 @@ export const rateLimiter = rateLimit({
   limit: env.NODE_ENV === 'development' ? 1000 : 100,
   standardHeaders: 'draft-8',
   legacyHeaders: false,
+  skip: () => env.DISABLE_RATE_LIMIT,
 });
