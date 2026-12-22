@@ -1,28 +1,27 @@
 import http from 'k6/http';
 import { check } from 'k6';
+import { Trend } from 'k6/metrics';
 
 const BASE_URL = __ENV.BASE_URL || 'http://127.0.0.1:3000';
-const MODE = __ENV.MODE || 'steady'; // smoke | ramp | steady
-const TARGET_RPS = Number(__ENV.TARGET_RPS || 15);
+const MODE = __ENV.MODE || 'steady'; // smoke | stepped | steady
+const TARGET_RPS = Number(__ENV.TARGET_RPS || 2);
 const MAX_VUS = Number(__ENV.MAX_VUS || 40);
 const SUMMARY_PATH = __ENV.SUMMARY_PATH || 'summary.json';
 
+const heavySearchDuration = new Trend('heavy_user_search_duration', true);
+
 const SEARCH_POOL = [
-  // Common words
   'postgres',
   'docker',
   'timeout',
   'redis',
   'connection',
-  // Rare words
   'clickhouse',
   'samesite',
   'oomkilled',
   'bigint',
-  // Multi-word
   'docker postgres',
   'pool exhausted',
-  // No-result word
   'zzznomatch999',
 ];
 
@@ -42,6 +41,8 @@ const TAGS = [
   'clickhouse',
 ];
 
+const STEP_RATES = [1, 2, 3, 4, 6];
+
 function buildScenarios() {
   if (MODE === 'smoke') {
     return {
@@ -56,44 +57,47 @@ function buildScenarios() {
     };
   }
 
-  if (MODE === 'ramp') {
-    return {
-      ramp_to_saturation: {
-        executor: 'ramping-arrival-rate',
-        startRate: 2,
+  if (MODE === 'stepped') {
+    const scenarios = {};
+    STEP_RATES.forEach((rate, idx) => {
+      scenarios[`step_${rate}_rps`] = {
+        executor: 'constant-arrival-rate',
+        rate,
         timeUnit: '1s',
-        preAllocatedVUs: 10,
+        duration: '45s',
+        startTime: `${idx * 50}s`, // 45s stage + 5s pause
+        preAllocatedVUs: Math.max(4, rate * 3),
         maxVUs: MAX_VUS,
-        stages: [
-          { target: 5, duration: '30s' },
-          { target: 10, duration: '30s' },
-          { target: 20, duration: '30s' },
-          { target: 35, duration: '30s' },
-          { target: 50, duration: '30s' },
-        ],
-      },
-    };
+      };
+    });
+    return scenarios;
   }
 
-  // steady: 15s warm-up ramp, then 60s steady-state
+  // steady: 15s warm-up (excluded) + 120s steady-state
   return {
-    steady_state: {
-      executor: 'ramping-arrival-rate',
-      startRate: 2,
-      timeUnit: '1s',
-      preAllocatedVUs: 10,
+    warmup: {
+      executor: 'constant-arrival-rate',
+      rate: Math.round(TARGET_RPS * 10),
+      timeUnit: '10s',
+      duration: '15s',
+      startTime: '0s',
+      preAllocatedVUs: Math.max(4, Math.ceil(TARGET_RPS * 3)),
       maxVUs: MAX_VUS,
-      stages: [
-        { target: TARGET_RPS, duration: '15s' },
-        { target: TARGET_RPS, duration: '60s' },
-      ],
+    },
+    steady: {
+      executor: 'constant-arrival-rate',
+      rate: Math.round(TARGET_RPS * 10),
+      timeUnit: '10s',
+      duration: '120s',
+      startTime: '15s',
+      preAllocatedVUs: Math.max(4, Math.ceil(TARGET_RPS * 3)),
+      maxVUs: MAX_VUS,
     },
   };
 }
 
-export const options = {
-  scenarios: buildScenarios(),
-  thresholds: {
+function buildThresholds() {
+  const thresholds = {
     http_req_failed: [
       {
         threshold: MODE === 'smoke' ? 'rate==0' : 'rate<0.05',
@@ -101,18 +105,35 @@ export const options = {
         delayAbortEval: '10s',
       },
     ],
-    http_req_duration: [
-      {
-        threshold: 'p(99)<3000',
-        abortOnFail: true,
-        delayAbortEval: '15s',
-      },
-    ],
-    'http_req_duration{endpoint:logs_search}': ['p(95)<3000'],
-    'http_req_duration{endpoint:logs_read_one}': ['p(95)<2000'],
-    'http_req_duration{endpoint:logs_create}': ['p(95)<2000'],
-    'http_req_duration{endpoint:logs_update}': ['p(95)<2000'],
-  },
+    // Report-only thresholds (no abortOnFail) so k6 exports per-endpoint p90/p95/p99
+    http_req_duration: ['p(99)<60000'],
+    'http_req_duration{endpoint:logs_search}': ['p(99)<60000'],
+    'http_req_duration{endpoint:logs_read_one}': ['p(99)<60000'],
+    'http_req_duration{endpoint:logs_create}': ['p(99)<60000'],
+    'http_req_duration{endpoint:logs_update}': ['p(99)<60000'],
+    heavy_user_search_duration: ['p(99)<60000'],
+  };
+
+  if (MODE === 'stepped') {
+    for (const rate of STEP_RATES) {
+      const name = `step_${rate}_rps`;
+      thresholds[`http_req_duration{scenario:${name}}`] = ['p(99)<60000'];
+      thresholds[`http_reqs{scenario:${name}}`] = ['count>=0'];
+      thresholds[`dropped_iterations{scenario:${name}}`] = ['count>=0'];
+    }
+  } else if (MODE === 'steady') {
+    thresholds['http_req_duration{scenario:steady}'] = ['p(99)<60000'];
+    thresholds['http_reqs{scenario:steady}'] = ['count>=0'];
+    thresholds['dropped_iterations{scenario:steady}'] = ['count>=0'];
+  }
+
+  return thresholds;
+}
+
+export const options = {
+  summaryTrendStats: ['avg', 'min', 'med', 'max', 'p(90)', 'p(95)', 'p(99)'],
+  scenarios: buildScenarios(),
+  thresholds: buildThresholds(),
 };
 
 export function setup() {
@@ -125,7 +146,8 @@ export function setup() {
   ];
 
   const sessions = [];
-  for (const email of emails) {
+  for (let i = 0; i < emails.length; i += 1) {
+    const email = emails[i];
     const loginRes = http.post(
       `${BASE_URL}/api/v1/auth/login`,
       JSON.stringify({ email, password: 'Password123!' }),
@@ -144,6 +166,7 @@ export function setup() {
     const rows = logsRes.json('data') || [];
     sessions.push({
       email,
+      isHeavy: i === 0,
       token,
       logIds: rows.map((r) => r.id),
     });
@@ -174,7 +197,6 @@ export default function (data) {
   const roll = Math.random();
 
   if (roll < 0.7) {
-    // 70% Search with filters + pagination
     const q = Math.random() < 0.8 ? pick(SEARCH_POOL) : '';
     const params = [`q=${encodeURIComponent(q)}`];
 
@@ -192,9 +214,11 @@ export default function (data) {
       headers: authHeaders,
       tags: { endpoint: 'logs_search' },
     });
+    if (session.isHeavy) {
+      heavySearchDuration.add(res.timings.duration);
+    }
     check(res, { 'search 200': (r) => r.status === 200 });
   } else if (roll < 0.9 && session.logIds.length > 0) {
-    // 20% Read one
     const id = pick(session.logIds);
     const res = http.get(`${BASE_URL}/api/v1/logs/${id}`, {
       headers: authHeaders,
@@ -202,7 +226,6 @@ export default function (data) {
     });
     check(res, { 'read one 200': (r) => r.status === 200 });
   } else if (roll < 0.98) {
-    // 8% Create
     const payload = JSON.stringify({
       title: `Bench load entry ${Date.now()}`,
       type: pick(TYPES),
@@ -220,15 +243,15 @@ export default function (data) {
     });
     check(res, { 'create 201': (r) => r.status === 201 });
   } else if (session.logIds.length > 0) {
-    // 2% Update
     const id = pick(session.logIds);
-    const payload = JSON.stringify({
-      timespentMinutes: 25,
-    });
-    const res = http.patch(`${BASE_URL}/api/v1/logs/${id}`, payload, {
-      headers: authHeaders,
-      tags: { endpoint: 'logs_update' },
-    });
+    const res = http.patch(
+      `${BASE_URL}/api/v1/logs/${id}`,
+      JSON.stringify({ timespentMinutes: 25 }),
+      {
+        headers: authHeaders,
+        tags: { endpoint: 'logs_update' },
+      },
+    );
     check(res, { 'update 200': (r) => r.status === 200 });
   }
 }
