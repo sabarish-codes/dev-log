@@ -62,3 +62,17 @@ export const dbPoolWaitingConnections = new client.Gauge({
     this.set(poolRef?.waitingCount ?? 0);
   },
 });
+
+export const cacheHitsTotal = new client.Counter({
+  name: 'cache_hits_total',
+  help: 'Total number of Redis cache hits',
+  labelNames: ['resource'] as const,
+  registers: [register],
+});
+
+export const cacheMissesTotal = new client.Counter({
+  name: 'cache_misses_total',
+  help: 'Total number of Redis cache misses',
+  labelNames: ['resource'] as const,
+  registers: [register],
+});
