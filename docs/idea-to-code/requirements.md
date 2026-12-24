@@ -50,7 +50,7 @@ Logging is easy. The value is **retrieval**: finding the right entry quickly as 
 - Multi-keyword
 - Exact phrase
 - Search across fields
-- Typo tolerance
+- Word-start prefix matching (simple dictionary, no infix or typo tolerance)
 
 #### Filter
 
@@ -67,9 +67,9 @@ Logging is easy. The value is **retrieval**: finding the right entry quickly as 
 
 #### Pagination
 
-- Page navigation
+- Cursor-based Previous/Next navigation
 - Results per page
-- Result count
+- Capped result count (10,000+)
 - Preserved state (search, filter, sort) across pages
 - Empty state with a "clear filters" action
 
@@ -78,8 +78,8 @@ Logging is easy. The value is **retrieval**: finding the right entry quickly as 
 | Field          | Required | Notes                                                         |
 | -------------- | -------- | ------------------------------------------------------------- |
 | Title          | Yes      | What you'd search for later                                   |
-| Type           | Yes      | `Error`, `Bug`, `Config`, or `Discovery`                               |
-| Error message  | No       | Shown for `Error`, `Bug` and `Config` only                             |
+| Type           | Yes      | `Error`, `Bug`, `Config`, or `Discovery`                      |
+| Error message  | No       | Shown for `Error`, `Bug` and `Config` only                    |
 | What happened  | No       | One box: context, expected vs actual, environment             |
 | Fix / Takeaway | Yes      | The solution and why it worked. For `Discovery`, the takeaway |
 | Project        | No       | Which project the log belongs to                              |

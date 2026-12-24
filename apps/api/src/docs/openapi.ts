@@ -226,7 +226,7 @@ export const openapiSpec = {
               security: [{ bearerAuth: [] }],
               parameters: [
                 {
-                  name: 'q',
+                  name: 'Prefix keyword and "quoted exact phrase" search',
                   in: 'query',
                   schema: { type: 'string', maxLength: 100 },
                   description: 'Search keywords',
@@ -282,6 +282,12 @@ export const openapiSpec = {
                   in: 'query',
                   schema: { type: 'integer', default: 10, maximum: 50 },
                 },
+                {
+                  name: 'cursor',
+                  in: 'query',
+                  schema: { type: 'string', maxLength: 256 },
+                  description: 'Opaque keyset pagination cursor (base64url)',
+                },
               ],
               responses: {
                 '200': {
@@ -298,6 +304,9 @@ export const openapiSpec = {
                               total: { type: 'integer' },
                               page: { type: 'integer' },
                               limit: { type: 'integer' },
+                              totalCapped: { type: 'boolean' },
+                              nextCursor: { type: 'string', nullable: true },
+                              prevCursor: { type: 'string', nullable: true },
                             },
                           },
                         },
