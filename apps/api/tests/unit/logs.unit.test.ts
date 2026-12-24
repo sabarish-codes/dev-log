@@ -1,37 +1,33 @@
-import {
-  escapeLike,
-  normalizeTagNames,
-  parseSearchWords,
-} from '../../src/services/logs.js';
+import { normalizeTagNames, buildTsQuery } from '../../src/services/logs.js';
 import { getLogsQuerySchema } from '../../src/routes/logs.js';
 
 describe('Logs pure helpers', () => {
-  describe('escapeLike', () => {
-    it('escapes %, _, and \\ characters', () => {
-      expect(escapeLike('100%')).toBe('100\\%');
-      expect(escapeLike('user_id')).toBe('user\\_id');
-      expect(escapeLike('a\\b')).toBe('a\\\\b');
-      expect(escapeLike('50%_off\\now')).toBe('50\\%\\_off\\\\now');
+  describe('buildTsQuery', () => {
+    it('returns null for undefined, empty, whitespace, or symbol-only input', () => {
+      expect(buildTsQuery(undefined)).toBeNull();
+      expect(buildTsQuery('')).toBeNull();
+      expect(buildTsQuery('   \t\n  ')).toBeNull();
+      expect(buildTsQuery('!!! &&& ||| () :* ""')).toBeNull();
     });
 
-    it('leaves normal text untouched', () => {
-      expect(escapeLike('postgres docker')).toBe('postgres docker');
-    });
-  });
-
-  describe('parseSearchWords', () => {
-    it('returns empty array for undefined, empty, or whitespace', () => {
-      expect(parseSearchWords(undefined)).toEqual([]);
-      expect(parseSearchWords('')).toEqual([]);
-      expect(parseSearchWords('   \t\n  ')).toEqual([]);
+    it('converts unquoted words to prefix terms joined with &', () => {
+      expect(buildTsQuery('auth')).toBe('auth:*');
+      expect(buildTsQuery('  docker   postgres  ')).toBe(
+        'docker:* & postgres:*',
+      );
     });
 
-    it('splits multi-word queries on arbitrary whitespace', () => {
-      expect(parseSearchWords('  docker   postgres\t5432 ')).toEqual([
-        'docker',
-        'postgres',
-        '5432',
-      ]);
+    it('converts quoted text into exact phrase (<->)', () => {
+      expect(buildTsQuery('"docker container"')).toBe('(docker <-> container)');
+      expect(buildTsQuery('"docker container" postgres')).toBe(
+        '(docker <-> container) & postgres:*',
+      );
+    });
+
+    it('strips symbols so raw operators never reach to_tsquery', () => {
+      expect(buildTsQuery("100% worker_pool'; DROP TABLE logs;--")).toBe(
+        '100:* & worker:* & pool:* & DROP:* & TABLE:* & logs:*',
+      );
     });
   });
 

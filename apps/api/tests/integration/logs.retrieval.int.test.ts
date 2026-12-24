@@ -54,44 +54,58 @@ describe('Logs Retrieval: search, filter, sort, pagination', () => {
     });
   }
 
-  it('supports multi-word, partial, and literal % / _ search', async () => {
+  it('supports prefix match, multi-word AND, exact phrase, no match, symbols, and user isolation', async () => {
     const { accessToken } = await createAndLoginUser(app);
+    const otherUser = await createAndLoginUser(app);
     await seedRetrievalLogs(accessToken);
+    await createLogViaApi(app, otherUser.accessToken, {
+      title: 'Authentication secret for other user',
+    });
 
-    // Multi-word across fields (title + fixTakeaway)
-    const multiRes = await request(app)
-      .get('/api/v1/logs?q=docker+backoff')
+    // Prefix match ("auth" finds "authentication" or "auth")
+    await createLogViaApi(app, accessToken, {
+      title: 'Authentication token expired',
+      fixTakeaway: 'Refresh JWT',
+    });
+    const prefixRes = await request(app)
+      .get('/api/v1/logs?q=authent')
       .set('Authorization', `Bearer ${accessToken}`);
-    expect(multiRes.status).toBe(200);
-    expect(multiRes.body.data).toHaveLength(0);
+    expect(prefixRes.status).toBe(200);
+    expect(prefixRes.body.data).toHaveLength(1);
+    expect(prefixRes.body.data[0].title).toContain('Authentication');
 
-    const matchMulti = await request(app)
+    // Multi-word AND across fields
+    const multiRes = await request(app)
       .get('/api/v1/logs?q=docker+5432')
       .set('Authorization', `Bearer ${accessToken}`);
-    expect(matchMulti.body.data).toHaveLength(1);
-    expect(matchMulti.body.data[0].title).toContain('Docker container');
+    expect(multiRes.body.data).toHaveLength(1);
 
-    // Partial match
-    const partialRes = await request(app)
-      .get('/api/v1/logs?q=backo')
-      .set('Authorization', `Bearer ${accessToken}`);
-    expect(partialRes.body.data).toHaveLength(1);
-    expect(partialRes.body.data[0].title).toContain('worker_pool');
-
-    // Literal % and _ (must not act as SQL wildcards)
-    const percentRes = await request(app)
+    // Exact phrase
+    const phraseRes = await request(app)
       .get('/api/v1/logs')
-      .query({ q: '100%' })
+      .query({ q: '"Docker container"' })
       .set('Authorization', `Bearer ${accessToken}`);
-    expect(percentRes.body.data).toHaveLength(1);
-    expect(percentRes.body.data[0].title).toContain('100%');
+    expect(phraseRes.body.data).toHaveLength(1);
 
-    const underscoreRes = await request(app)
+    const wrongOrderPhrase = await request(app)
       .get('/api/v1/logs')
-      .query({ q: 'worker_pool' })
+      .query({ q: '"container Docker"' })
       .set('Authorization', `Bearer ${accessToken}`);
-    expect(underscoreRes.body.data).toHaveLength(1);
-    expect(underscoreRes.body.data[0].title).toContain('worker_pool');
+    expect(wrongOrderPhrase.body.data).toHaveLength(0);
+
+    // No match
+    const noMatchRes = await request(app)
+      .get('/api/v1/logs?q=zzznomatch999')
+      .set('Authorization', `Bearer ${accessToken}`);
+    expect(noMatchRes.body.data).toHaveLength(0);
+
+    // Symbols never break the query (only symbols behaves like empty q)
+    const symbolOnlyRes = await request(app)
+      .get('/api/v1/logs')
+      .query({ q: "!!&&||():*%'\\" })
+      .set('Authorization', `Bearer ${accessToken}`);
+    expect(symbolOnlyRes.status).toBe(200);
+    expect(symbolOnlyRes.body.data).toHaveLength(4);
   });
 
   it('filters by type, project, tags, date range, and combines with search', async () => {
