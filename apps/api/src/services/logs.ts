@@ -3,6 +3,12 @@ import { db } from '../config/drizzle.js';
 import { logs, logsTags, projects, tags } from '../db/schema.js';
 import { AppError } from '../errors/AppError.js';
 import { z } from 'zod';
+import {
+  buildCacheKey,
+  getCachedJson,
+  setCachedJson,
+  bumpUserCacheVersion,
+} from '../utils/cache.js';
 
 export interface CreateLogInput {
   title: string;
@@ -18,7 +24,7 @@ export interface CreateLogInput {
 }
 
 export async function createLog(userId: number, input: CreateLogInput) {
-  return await db.transaction(async (tx) => {
+  const created = await db.transaction(async (tx) => {
     // 1. Find-or-create Project (case-insensitive)
     let projectId: number | null = null;
     let projectName: string | null = null;
@@ -116,6 +122,9 @@ export async function createLog(userId: number, input: CreateLogInput) {
       tags: resultTags,
     };
   });
+
+  await bumpUserCacheVersion(userId);
+  return created;
 }
 
 const COUNT_CAP = 10_000;
@@ -200,7 +209,56 @@ export function normalizeTagNames(rawTags: string[]): string[] {
   );
 }
 
-export async function getLogs(userId: number, params: GetLogsParams) {
+type GetLogsResponse = {
+  data: {
+    id: number;
+    userId: number;
+    projectId: number | null;
+    project: string | null;
+    title: string;
+    type: string;
+    errorMsg: string | null;
+    whatHappened: string | null;
+    fixTakeaway: string;
+    link: string | null;
+    date: string;
+    timespentMinutes: number | null;
+    createdAt: Date;
+    updatedAt: Date;
+    tags: string[];
+  }[];
+  meta: {
+    total: number;
+    totalCapped: boolean;
+    page: number;
+    limit: number;
+    nextCursor: string | null;
+    prevCursor: string | null;
+  };
+};
+
+export async function getLogs(
+  userId: number,
+  params: GetLogsParams,
+): Promise<GetLogsResponse> {
+  const cacheKey = await buildCacheKey(userId, 'logs', {
+    q: buildTsQuery(params.q) ?? undefined,
+    type: params.type,
+    project: params.project?.trim().toLowerCase(),
+    tags: params.tags,
+    from: params.from,
+    to: params.to,
+    sort: params.sort === 'oldest' ? 'oldest' : 'newest',
+    cursor: params.cursor,
+    page: params.cursor ? undefined : Math.max(1, params.page || 1),
+    limit: Math.min(50, Math.max(1, params.limit || 10)),
+  });
+  const cached = await getCachedJson<Awaited<ReturnType<typeof getLogs>>>(
+    cacheKey,
+    'logs',
+  );
+  if (cached) return cached;
+
   const conditions = [eq(logs.userId, userId)];
   // 1. Search (q): full-text search via search_vec GIN index
   const tsQuery = buildTsQuery(params.q);
@@ -368,10 +426,12 @@ export async function getLogs(userId: number, params: GetLogsParams) {
       : null;
 
   if (rows.length === 0) {
-    return {
+    const emptyResponse = {
       data: [],
       meta: { total, totalCapped, page, limit, nextCursor, prevCursor },
     };
+    await setCachedJson(cacheKey, emptyResponse);
+    return emptyResponse;
   }
 
   // 5. Batch-fetch tags for the page in 1 single query
@@ -397,10 +457,12 @@ export async function getLogs(userId: number, params: GetLogsParams) {
     tags: tagsByLogId.get(r.id) || [],
   }));
 
-  return {
+  const response = {
     data: logsWithTags,
     meta: { total, totalCapped, page, limit, nextCursor, prevCursor },
   };
+  await setCachedJson(cacheKey, response);
+  return response;
 }
 
 export async function getLogById(userId: number, logId: number) {
@@ -455,7 +517,7 @@ export async function updateLog(
   logId: number,
   input: UpdateLogInput,
 ) {
-  return await db.transaction(async (tx) => {
+  const updated = await db.transaction(async (tx) => {
     // 1. Check ownership
     const [existing] = await tx
       .select({ id: logs.id, projectId: logs.projectId })
@@ -584,6 +646,8 @@ export async function updateLog(
       tags: resultTags,
     };
   });
+  await bumpUserCacheVersion(userId);
+  return updated;
 }
 
 export async function deleteLog(userId: number, logId: number) {
@@ -594,5 +658,6 @@ export async function deleteLog(userId: number, logId: number) {
   if (!deleted) {
     throw new AppError('Log not found', 404);
   }
+  await bumpUserCacheVersion(userId);
   return deleted;
 }
