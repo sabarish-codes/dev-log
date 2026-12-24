@@ -1,0 +1,54 @@
+# 02-filter-sort (100k)
+# Why slow: Without a composite (user_id, date DESC, id DESC) or GIN tag/project index, Postgres scans all user rows, evaluates correlated EXISTS subqueries, and sorts before LIMIT 10.
+
+Limit  (cost=6190.58..6190.60 rows=10 width=273) (actual time=698.422..698.428 rows=10 loops=1)
+  Buffers: shared hit=109856
+  ->  Sort  (cost=6190.58..6190.77 rows=79 width=273) (actual time=698.420..698.425 rows=10 loops=1)
+        Sort Key: l.date DESC, l.id DESC
+        Sort Method: top-N heapsort  Memory: 31kB
+        Buffers: shared hit=109856
+        ->  Hash Left Join  (cost=3683.72..6188.87 rows=79 width=273) (actual time=193.754..696.654 rows=724 loops=1)
+              Hash Cond: (l.project_id = p.id)
+              Buffers: shared hit=109856
+              ->  Hash Join  (cost=3680.47..6185.40 rows=79 width=260) (actual time=193.620..695.631 rows=724 loops=1)
+                    Hash Cond: (l.project_id = pr.id)
+                    Buffers: shared hit=109855
+                    ->  Nested Loop  (cost=3677.72..6181.45 rows=441 width=260) (actual time=190.509..692.863 rows=4191 loops=1)
+                          Buffers: shared hit=109854
+                          ->  HashAggregate  (cost=3677.42..3715.76 rows=3834 width=8) (actual time=190.420..263.819 rows=36208 loops=1)
+                                Group Key: lt.log_id
+                                Batches: 1  Memory Usage: 3089kB
+                                Buffers: shared hit=1230
+                                ->  Hash Join  (cost=23.25..3667.84 rows=3834 width=8) (actual time=8.258..143.591 rows=36208 loops=1)
+                                      Hash Cond: (lt.tag_id = t.id)
+                                      Buffers: shared hit=1230
+                                      ->  Seq Scan on logs_tags lt  (cost=0.00..3139.19 rows=191719 width=16) (actual time=0.010..74.015 rows=191719 loops=1)
+                                            Buffers: shared hit=1222
+                                      ->  Hash  (cost=23.00..23.00 rows=20 width=8) (actual time=8.209..8.210 rows=20 loops=1)
+                                            Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                                            Buffers: shared hit=8
+                                            ->  Seq Scan on tags t  (cost=0.00..23.00 rows=20 width=8) (actual time=0.016..8.186 rows=20 loops=1)
+                                                  Filter: (lower(name) = 'postgres'::text)
+                                                  Rows Removed by Filter: 980
+                                                  Buffers: shared hit=8
+                          ->  Index Scan using logs_pkey on logs l  (cost=0.29..0.65 rows=1 width=260) (actual time=0.011..0.011 rows=0 loops=36208)
+                                Index Cond: (id = lt.log_id)
+                                Filter: ((date >= '2025-01-01'::date) AND (date <= '2026-12-01'::date) AND (user_id = '1'::bigint) AND (type = 'error'::text))
+                                Rows Removed by Filter: 1
+                                Buffers: shared hit=108624
+                    ->  Hash  (cost=2.50..2.50 rows=20 width=8) (actual time=0.111..0.112 rows=20 loops=1)
+                          Buckets: 1024  Batches: 1  Memory Usage: 9kB
+                          Buffers: shared hit=1
+                          ->  Seq Scan on projects pr  (cost=0.00..2.50 rows=20 width=8) (actual time=0.033..0.090 rows=20 loops=1)
+                                Filter: (lower(name) = 'dev-log'::text)
+                                Rows Removed by Filter: 80
+                                Buffers: shared hit=1
+              ->  Hash  (cost=2.00..2.00 rows=100 width=21) (actual time=0.089..0.090 rows=100 loops=1)
+                    Buckets: 1024  Batches: 1  Memory Usage: 14kB
+                    Buffers: shared hit=1
+                    ->  Seq Scan on projects p  (cost=0.00..2.00 rows=100 width=21) (actual time=0.015..0.028 rows=100 loops=1)
+                          Buffers: shared hit=1
+Planning:
+  Buffers: shared hit=194
+Planning Time: 21.491 ms
+Execution Time: 699.614 ms

@@ -33,7 +33,7 @@ async function main() {
     {
       name: '01-search',
       reason:
-        'Leading-wildcard ILIKE (%word%) across 4 text columns cannot use a B-tree index, forcing a full scan of the heavy user rows plus an in-memory sort.',
+        'Full-text search using stored tsvector search_vec and GIN index (replaces ILIKE seq scan).',
       sql: `
         SELECT l.id, l.user_id, l.project_id, p.name AS project, l.title, l.type,
                l.error_msg, l.what_happened, l.fix_takeaway, l.link, l.date,
@@ -41,12 +41,11 @@ async function main() {
         FROM logs l
         LEFT JOIN projects p ON l.project_id = p.id
         WHERE l.user_id = $1
-          AND (l.title ILIKE $2 OR l.error_msg ILIKE $2 OR l.what_happened ILIKE $2 OR l.fix_takeaway ILIKE $2)
-          AND (l.title ILIKE $3 OR l.error_msg ILIKE $3 OR l.what_happened ILIKE $3 OR l.fix_takeaway ILIKE $3)
+          AND l.search_vec @@ to_tsquery('simple', $2)
         ORDER BY l.date DESC, l.id DESC
         LIMIT 10 OFFSET 0
       `,
-      params: [heavyUserId, '%docker%', '%postgres%'],
+      params: [heavyUserId, 'docker:* & postgres:*'],
     },
     {
       name: '02-filter-sort',
@@ -95,19 +94,21 @@ async function main() {
     {
       name: '04-count',
       reason:
-        'Every paginated GET /logs executes an exact COUNT(*) over all matching rows with ILIKE filters, scanning all heavy-user rows a second time.',
+        'Exact COUNT(*) using search_vec GIN index instead of ILIKE seq scan.',
       sql: `
         SELECT count(*)::int AS total
         FROM logs l
         WHERE l.user_id = $1
-          AND (l.title ILIKE $2 OR l.error_msg ILIKE $2 OR l.what_happened ILIKE $2 OR l.fix_takeaway ILIKE $2)
+          AND l.search_vec @@ to_tsquery('simple', $2)
           AND l.type = 'error'
       `,
-      params: [heavyUserId, '%postgres%'],
+      params: [heavyUserId, 'postgres:*'],
     },
   ];
 
-  const outDir = path.resolve('../../benchmarks/baseline/explains');
+  const outDir = path.resolve(
+    process.env.EXPLAIN_OUT_DIR || '../../benchmarks/baseline/explains',
+  );
   fs.mkdirSync(outDir, { recursive: true });
 
   for (const c of cases) {

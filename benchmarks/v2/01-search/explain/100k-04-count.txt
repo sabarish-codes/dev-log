@@ -1,0 +1,23 @@
+# 04-count (100k)
+# Why slow: Exact COUNT(*) using search_vec GIN index instead of ILIKE seq scan.
+
+Aggregate  (cost=4873.69..4873.70 rows=1 width=4) (actual time=75.514..75.517 rows=1 loops=1)
+  Buffers: shared hit=6743
+  ->  Bitmap Heap Scan on logs l  (cost=1404.86..4872.82 rows=349 width=0) (actual time=20.529..74.864 rows=5118 loops=1)
+        Recheck Cond: ((search_vec @@ '''postgres'':*'::tsquery) AND (user_id = '1'::bigint))
+        Filter: (type = 'error'::text)
+        Rows Removed by Filter: 14463
+        Heap Blocks: exact=6540
+        Buffers: shared hit=6743
+        ->  BitmapAnd  (cost=1404.86..1404.86 rows=1405 width=0) (actual time=19.279..19.281 rows=0 loops=1)
+              Buffers: shared hit=203
+              ->  Bitmap Index Scan on logs_search_vec_gin_idx  (cost=0.00..609.21 rows=2000 width=0) (actual time=12.548..12.548 rows=27818 loops=1)
+                    Index Cond: (search_vec @@ '''postgres'':*'::tsquery)
+                    Buffers: shared hit=147
+              ->  Bitmap Index Scan on logs_user_id_idx  (cost=0.00..795.22 rows=70257 width=0) (actual time=6.324..6.324 rows=70081 loops=1)
+                    Index Cond: (user_id = '1'::bigint)
+                    Buffers: shared hit=56
+Planning:
+  Buffers: shared hit=7
+Planning Time: 0.407 ms
+Execution Time: 75.925 ms

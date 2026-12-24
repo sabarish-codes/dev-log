@@ -129,14 +129,34 @@ export interface GetLogsParams {
   limit?: number;
 }
 
-export function escapeLike(str: string): string {
-  return str.replace(/[%_\\]/g, '\\$&');
+export function buildTsQuery(q?: string): string | null {
+  if (!q || !q.trim()) return null;
+
+  const parts: string[] = [];
+  const tokenRegex = /"([^"]*)"|(\S+)/g;
+  let match: RegExpExecArray | null;
+
+  while ((match = tokenRegex.exec(q)) !== null) {
+    if (match[1] !== undefined) {
+      // Quoted phrase: extract alphanumeric tokens and join with <->
+      const phraseWords = match[1].match(/[\p{L}\p{N}]+/gu);
+      if (phraseWords && phraseWords.length > 0) {
+        parts.push(`(${phraseWords.join(' <-> ')})`);
+      }
+    } else if (match[2] !== undefined) {
+      // Unquoted word: split on punctuation/symbols and make each a prefix term
+      const words = match[2].match(/[\p{L}\p{N}]+/gu);
+      if (words) {
+        for (const w of words) {
+          parts.push(`${w}:*`);
+        }
+      }
+    }
+  }
+
+  return parts.length > 0 ? parts.join(' & ') : null;
 }
 
-export function parseSearchWords(q?: string): string[] {
-  if (!q || !q.trim()) return [];
-  return q.trim().split(/\s+/).filter(Boolean);
-}
 export function normalizeTagNames(rawTags: string[]): string[] {
   return Array.from(
     new Map(
@@ -150,15 +170,12 @@ export function normalizeTagNames(rawTags: string[]): string[] {
 
 export async function getLogs(userId: number, params: GetLogsParams) {
   const conditions = [eq(logs.userId, userId)];
-  // 1. Search (q): every word must match in title, errorMsg, whatHappened, or fixTakeaway
-  if (params.q && params.q.trim()) {
-    const words = parseSearchWords(params.q);
-    for (const word of words) {
-      const pattern = `%${escapeLike(word)}%`;
-      conditions.push(
-        sql`(${logs.title} ilike ${pattern} or ${logs.errorMsg} ilike ${pattern} or ${logs.whatHappened} ilike ${pattern} or ${logs.fixTakeaway} ilike ${pattern})`,
-      );
-    }
+  // 1. Search (q): full-text search via search_vec GIN index
+  const tsQuery = buildTsQuery(params.q);
+  if (tsQuery) {
+    conditions.push(
+      sql`"logs"."search_vec" @@ to_tsquery('simple', ${tsQuery})`,
+    );
   }
   // 2. Filters
   if (params.type) {
