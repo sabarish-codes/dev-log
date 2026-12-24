@@ -99,14 +99,31 @@ async function main() {
         'Exact COUNT(*) using search_vec GIN index instead of ILIKE seq scan.',
       sql: `
         SELECT count(*)::int AS total FROM (
-  SELECT 1 FROM logs l
-  WHERE l.user_id = $1
-    AND l.search_vec @@ to_tsquery('simple', $2)
-    AND l.type = 'error'
-  LIMIT 10001
-) AS capped_logs
+          SELECT 1 FROM logs l
+          WHERE l.user_id = $1
+            AND l.search_vec @@ to_tsquery('simple', $2)
+            AND l.type = 'error'
+          LIMIT 10001
+          ) AS capped_logs
       `,
       params: [heavyUserId, 'postgres:*'],
+    },
+    {
+      name: '05-exact-phrase',
+      reason:
+        'Exact phrase query ("docker container") uses search_vec GIN index with <-> proximity operator.',
+      sql: `
+        SELECT l.id, l.user_id, l.project_id, p.name AS project, l.title, l.type,
+               l.error_msg, l.what_happened, l.fix_takeaway, l.link, l.date,
+               l.timespent_minutes, l.created_at, l.updated_at
+        FROM logs l
+        LEFT JOIN projects p ON l.project_id = p.id
+        WHERE l.user_id = $1
+          AND l.search_vec @@ to_tsquery('simple', $2)
+        ORDER BY l.date DESC, l.id DESC
+        LIMIT 10
+      `,
+      params: [heavyUserId, '(docker <-> container)'],
     },
   ];
 
