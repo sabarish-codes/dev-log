@@ -1,0 +1,24 @@
+# 03-deep-page (100k)
+# Why slow: Large OFFSET 4990 without a (user_id, date DESC, id DESC) index or keyset pagination forces Postgres to fetch, sort, and discard 4,990 rows per request.
+
+Limit  (cost=0.57..16.28 rows=10 width=273) (actual time=0.381..0.417 rows=10 loops=1)
+  Buffers: shared hit=64
+  ->  Nested Loop Left Join  (cost=0.57..26142.50 rows=16644 width=273) (actual time=0.379..0.413 rows=10 loops=1)
+        Buffers: shared hit=64
+        ->  Index Scan using logs_user_date_id_idx on logs l  (cost=0.42..25712.40 rows=16644 width=260) (actual time=0.184..0.201 rows=10 loops=1)
+              Index Cond: ((user_id = '1'::bigint) AND (date <= '2025-06-01'::date))
+              Filter: ((date < '2025-06-01'::date) OR ((date = '2025-06-01'::date) AND (id < 50000)))
+              Rows Removed by Filter: 43
+              Buffers: shared hit=56
+        ->  Memoize  (cost=0.15..0.17 rows=1 width=21) (actual time=0.020..0.020 rows=1 loops=10)
+              Cache Key: l.project_id
+              Cache Mode: logical
+              Hits: 5  Misses: 5  Evictions: 0  Overflows: 0  Memory Usage: 1kB
+              Buffers: shared hit=8
+              ->  Index Scan using projects_id_user_id_uq on projects p  (cost=0.14..0.16 rows=1 width=21) (actual time=0.036..0.036 rows=1 loops=5)
+                    Index Cond: (id = l.project_id)
+                    Buffers: shared hit=8
+Planning:
+  Buffers: shared hit=18
+Planning Time: 0.587 ms
+Execution Time: 0.491 ms

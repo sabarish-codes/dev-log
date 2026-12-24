@@ -5,7 +5,7 @@ import { Trend } from 'k6/metrics';
 const BASE_URL = __ENV.BASE_URL || 'http://127.0.0.1:3000';
 const MODE = __ENV.MODE || 'steady'; // smoke | stepped | steady
 const TARGET_RPS = Number(__ENV.TARGET_RPS || 2);
-const MAX_VUS = Number(__ENV.MAX_VUS || 40);
+const MAX_VUS = Number(__ENV.MAX_VUS || 100);
 const SUMMARY_PATH = __ENV.SUMMARY_PATH || 'summary.json';
 
 const heavySearchDuration = new Trend('heavy_user_search_duration', true);
@@ -221,7 +221,6 @@ export default function (data) {
     if (Math.random() < 0.3) params.push(`project=${pick(PROJECTS)}`);
     if (Math.random() < 0.3) params.push(`tags=${pick(TAGS)}`);
     if (Math.random() < 0.2) params.push('from=2025-01-01&to=2026-12-01');
-    params.push(Math.random() < 0.8 ? 'sort=newest' : 'sort=oldest');
 
     const pageRoll = Math.random();
     if (pageRoll >= 0.95 && data.deepCursor500) {

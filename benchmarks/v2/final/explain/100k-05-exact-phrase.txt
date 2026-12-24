@@ -1,0 +1,24 @@
+# 05-exact-phrase (100k)
+# Why slow: Exact phrase query ("docker container") uses search_vec GIN index with <-> proximity operator.
+
+Limit  (cost=0.57..50.53 rows=10 width=273) (actual time=0.247..25.319 rows=10 loops=1)
+  Buffers: shared hit=1647
+  ->  Nested Loop Left Join  (cost=0.57..27561.29 rows=5517 width=273) (actual time=0.245..25.309 rows=10 loops=1)
+        Buffers: shared hit=1647
+        ->  Index Scan using logs_user_date_id_idx on logs l  (cost=0.42..27407.74 rows=5517 width=260) (actual time=0.162..25.113 rows=10 loops=1)
+              Index Cond: (user_id = '1'::bigint)
+              Filter: (search_vec @@ '''docker'' <-> ''container'''::tsquery)
+              Rows Removed by Filter: 1621
+              Buffers: shared hit=1639
+        ->  Memoize  (cost=0.15..0.17 rows=1 width=21) (actual time=0.014..0.014 rows=1 loops=10)
+              Cache Key: l.project_id
+              Cache Mode: logical
+              Hits: 5  Misses: 5  Evictions: 0  Overflows: 0  Memory Usage: 1kB
+              Buffers: shared hit=8
+              ->  Index Scan using projects_id_user_id_uq on projects p  (cost=0.14..0.16 rows=1 width=21) (actual time=0.017..0.017 rows=1 loops=5)
+                    Index Cond: (id = l.project_id)
+                    Buffers: shared hit=8
+Planning:
+  Buffers: shared hit=5
+Planning Time: 0.573 ms
+Execution Time: 25.469 ms
