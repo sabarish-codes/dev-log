@@ -1,0 +1,25 @@
+# 04-count (100k)
+# Why slow: Exact COUNT(*) using search_vec GIN index instead of ILIKE seq scan.
+
+Aggregate  (cost=4300.67..4300.68 rows=1 width=4) (actual time=60.987..60.991 rows=1 loops=1)
+  Buffers: shared hit=6609
+  ->  Limit  (cost=830.42..4296.29 rows=350 width=4) (actual time=36.425..60.277 rows=5118 loops=1)
+        Buffers: shared hit=6609
+        ->  Bitmap Heap Scan on logs l  (cost=830.42..4296.29 rows=350 width=4) (actual time=36.422..59.165 rows=5118 loops=1)
+              Recheck Cond: ((search_vec @@ '''postgres'':*'::tsquery) AND (user_id = '1'::bigint))
+              Filter: (type = 'error'::text)
+              Rows Removed by Filter: 14463
+              Heap Blocks: exact=6542
+              Buffers: shared hit=6609
+              ->  BitmapAnd  (cost=830.42..830.42 rows=1403 width=0) (actual time=33.571..33.573 rows=0 loops=1)
+                    Buffers: shared hit=67
+                    ->  Bitmap Index Scan on logs_search_vec_gin_idx  (cost=0.00..35.46 rows=2000 width=0) (actual time=16.193..16.194 rows=27818 loops=1)
+                          Index Cond: (search_vec @@ '''postgres'':*'::tsquery)
+                          Buffers: shared hit=11
+                    ->  Bitmap Index Scan on logs_user_id_idx  (cost=0.00..794.53 rows=70165 width=0) (actual time=16.273..16.274 rows=70081 loops=1)
+                          Index Cond: (user_id = '1'::bigint)
+                          Buffers: shared hit=56
+Planning:
+  Buffers: shared hit=4
+Planning Time: 0.601 ms
+Execution Time: 61.267 ms

@@ -85,7 +85,14 @@ describe('LogsPage URL state, search, filters, and pagination', () => {
     ]);
     vi.mocked(getLogsApi).mockResolvedValue({
       data: sampleLogs,
-      meta: { total: 15, page: 1, limit: 10 },
+      meta: {
+        total: 15,
+        totalCapped: false,
+        page: 1,
+        limit: 10,
+        nextCursor: 'cur_p2',
+        prevCursor: null,
+      },
     });
   });
 
@@ -95,7 +102,7 @@ describe('LogsPage URL state, search, filters, and pagination', () => {
 
   it('reads initial filters and page from the URL and renders logs', async () => {
     render(
-      <MemoryRouter initialEntries={['/logs?type=error&page=2']}>
+      <MemoryRouter initialEntries={['/logs?type=error&cursor=cur_p2']}>
         <Routes>
           <Route
             path="/logs"
@@ -117,7 +124,7 @@ describe('LogsPage URL state, search, filters, and pagination', () => {
     expect(getLogsApi).toHaveBeenCalledWith(
       expect.objectContaining({
         type: 'error',
-        page: 2,
+        cursor: 'cur_p2',
         sort: 'newest',
         limit: 10,
       }),
@@ -145,11 +152,11 @@ describe('LogsPage URL state, search, filters, and pagination', () => {
       expect(screen.getByText('Docker ECONNREFUSED')).toBeInTheDocument();
     });
 
-    // Pagination -> page=2 in URL
+    // Pagination -> cursor=cur_p2 in URL
     fireEvent.click(screen.getByRole('button', { name: /next/i }));
     await waitFor(() => {
       expect(screen.getByTestId('location-search').textContent).toContain(
-        'page=2',
+        'cursor=cur_p2',
       );
     });
 
@@ -161,7 +168,7 @@ describe('LogsPage URL state, search, filters, and pagination', () => {
     await waitFor(() => {
       const search = screen.getByTestId('location-search').textContent ?? '';
       expect(search).toContain('project=dev-log');
-      expect(search).not.toContain('page=2'); // page resets on filter change
+      expect(search).not.toContain('cursor=cur_p2'); // cursor resets on filter change
     });
 
     // Debounced search -> q=docker in URL
@@ -184,7 +191,14 @@ describe('LogsPage URL state, search, filters, and pagination', () => {
   it('shows empty state and clears all filters from URL', async () => {
     vi.mocked(getLogsApi).mockResolvedValue({
       data: [],
-      meta: { total: 0, page: 1, limit: 10 },
+      meta: {
+        total: 0,
+        totalCapped: false,
+        page: 1,
+        limit: 10,
+        nextCursor: null,
+        prevCursor: null,
+      },
     });
 
     render(

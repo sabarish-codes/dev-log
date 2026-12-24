@@ -86,8 +86,9 @@ async function main() {
         FROM logs l
         LEFT JOIN projects p ON l.project_id = p.id
         WHERE l.user_id = $1
-        ORDER BY l.date DESC, l.id DESC
-        LIMIT 10 OFFSET 4990
+  AND (l.date, l.id) < ('2025-06-01', 50000)
+ORDER BY l.date DESC, l.id DESC
+LIMIT 10
       `,
       params: [heavyUserId],
     },
@@ -96,11 +97,13 @@ async function main() {
       reason:
         'Exact COUNT(*) using search_vec GIN index instead of ILIKE seq scan.',
       sql: `
-        SELECT count(*)::int AS total
-        FROM logs l
-        WHERE l.user_id = $1
-          AND l.search_vec @@ to_tsquery('simple', $2)
-          AND l.type = 'error'
+        SELECT count(*)::int AS total FROM (
+  SELECT 1 FROM logs l
+  WHERE l.user_id = $1
+    AND l.search_vec @@ to_tsquery('simple', $2)
+    AND l.type = 'error'
+  LIMIT 10001
+) AS capped_logs
       `,
       params: [heavyUserId, 'postgres:*'],
     },

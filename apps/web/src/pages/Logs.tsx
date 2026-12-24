@@ -56,7 +56,7 @@ export function LogsPage() {
   const toParam = searchParams.get('to') || '';
   const sortParam =
     (searchParams.get('sort') as 'newest' | 'oldest') || 'newest';
-  const pageParam = Math.max(1, Number(searchParams.get('page')) || 1);
+  const cursorParam = searchParams.get('cursor') || '';
   const limitParam = Number(searchParams.get('limit')) || 10;
 
   // Sync search input with URL qParam using state derivation (zero refs during render)
@@ -76,6 +76,9 @@ export function LogsPage() {
   // Data States
   const [logsList, setLogsList] = useState<LogItem[]>([]);
   const [totalCount, setTotalCount] = useState(0);
+  const [totalCapped, setTotalCapped] = useState(false);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
+  const [prevCursor, setPrevCursor] = useState<string | null>(null);
   const [stats, setStats] = useState<Stats | null>(null);
   const [projectsList, setProjectsList] = useState<ProjectItem[]>([]);
   const [tagsList, setTagsList] = useState<TagItem[]>([]);
@@ -150,13 +153,16 @@ export function LogsPage() {
       from: fromParam || undefined,
       to: toParam || undefined,
       sort: sortParam,
-      page: pageParam,
+      cursor: cursorParam || undefined,
       limit: limitParam,
     })
       .then((res) => {
         if (!ignore) {
           setLogsList(res.data);
           setTotalCount(res.meta.total);
+          setTotalCapped(Boolean(res.meta.totalCapped));
+          setNextCursor(res.meta.nextCursor ?? null);
+          setPrevCursor(res.meta.prevCursor ?? null);
           setIsInitialLoading(false);
           setIsFetching(false);
         }
@@ -180,7 +186,7 @@ export function LogsPage() {
     fromParam,
     toParam,
     sortParam,
-    pageParam,
+    cursorParam,
     limitParam,
   ]);
 
@@ -190,7 +196,7 @@ export function LogsPage() {
       if (searchInput !== qParam) {
         updateParams({
           q: searchInput.trim() || null,
-          page: null, // Reset to page 1 on new search
+          cursor: null, // Reset to page 1 on new search
         });
       }
     }, 300);
@@ -211,7 +217,7 @@ export function LogsPage() {
             from: fromParam || undefined,
             to: toParam || undefined,
             sort: sortParam,
-            page: pageParam,
+            cursor: cursorParam || undefined,
             limit: limitParam,
           }),
           getStatsApi(),
@@ -239,17 +245,20 @@ export function LogsPage() {
 
   const handleToggleSort = () => {
     const nextSort = sortParam === 'newest' ? 'oldest' : 'newest';
-    updateParams({ sort: nextSort === 'newest' ? null : nextSort, page: null });
+    updateParams({
+      sort: nextSort === 'newest' ? null : nextSort,
+      cursor: null,
+    });
   };
 
-  const handlePageChange = (newPage: number) => {
-    updateParams({ page: newPage <= 1 ? null : String(newPage) });
+  const handleCursorChange = (cursor: string | null) => {
+    updateParams({ cursor });
   };
 
   const handleLimitChange = (newLimit: number) => {
     updateParams({
       limit: newLimit === 10 ? null : String(newLimit),
-      page: null,
+      cursor: null,
     });
   };
 
@@ -299,10 +308,6 @@ export function LogsPage() {
         return 'bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/20';
     }
   };
-
-  const totalPages = Math.ceil(totalCount / limitParam) || 1;
-  const startRange = totalCount === 0 ? 0 : (pageParam - 1) * limitParam + 1;
-  const endRange = Math.min(pageParam * limitParam, totalCount);
 
   return (
     <div className="flex min-h-screen flex-col bg-background text-foreground">
@@ -375,7 +380,7 @@ export function LogsPage() {
                     type="button"
                     onClick={() => {
                       setSearchInput('');
-                      updateParams({ q: null, page: null });
+                      updateParams({ q: null, cursor: null });
                     }}
                     className="absolute right-2.5 top-2.5 text-muted-foreground hover:text-foreground"
                     title="Clear search"
@@ -439,7 +444,10 @@ export function LogsPage() {
                   <select
                     value={typeParam}
                     onChange={(e) =>
-                      updateParams({ type: e.target.value || null, page: null })
+                      updateParams({
+                        type: e.target.value || null,
+                        cursor: null,
+                      })
                     }
                     className="w-full h-8 rounded-md border border-input bg-background px-2 text-xs outline-none focus:border-ring"
                   >
@@ -462,7 +470,7 @@ export function LogsPage() {
                     onChange={(e) =>
                       updateParams({
                         project: e.target.value || null,
-                        page: null,
+                        cursor: null,
                       })
                     }
                     className="w-full h-8 rounded-md border border-input bg-background px-2 text-xs outline-none focus:border-ring"
@@ -484,7 +492,10 @@ export function LogsPage() {
                   <select
                     value={tagsParam}
                     onChange={(e) =>
-                      updateParams({ tags: e.target.value || null, page: null })
+                      updateParams({
+                        tags: e.target.value || null,
+                        cursor: null,
+                      })
                     }
                     className="w-full h-8 rounded-md border border-input bg-background px-2 text-xs outline-none focus:border-ring"
                   >
@@ -506,7 +517,10 @@ export function LogsPage() {
                     type="date"
                     value={fromParam}
                     onChange={(e) =>
-                      updateParams({ from: e.target.value || null, page: null })
+                      updateParams({
+                        from: e.target.value || null,
+                        cursor: null,
+                      })
                     }
                     className="w-full h-8 rounded-md border border-input bg-background px-2 text-xs outline-none focus:border-ring"
                   />
@@ -521,7 +535,7 @@ export function LogsPage() {
                     type="date"
                     value={toParam}
                     onChange={(e) =>
-                      updateParams({ to: e.target.value || null, page: null })
+                      updateParams({ to: e.target.value || null, cursor: null })
                     }
                     className="w-full h-8 rounded-md border border-input bg-background px-2 text-xs outline-none focus:border-ring"
                   />
@@ -537,9 +551,13 @@ export function LogsPage() {
             <span>
               Showing{' '}
               <strong className="text-foreground font-semibold">
-                {startRange}–{endRange}
+                {logsList.length}
               </strong>{' '}
-              of <strong className="text-foreground">{totalCount}</strong> logs
+              of{' '}
+              <strong className="text-foreground">
+                {totalCapped ? '10,000+' : totalCount}
+              </strong>{' '}
+              logs
             </span>
             {isFetching && (
               <Loader2 className="size-3 animate-spin text-primary" />
@@ -677,7 +695,7 @@ export function LogsPage() {
                           key={tag}
                           onClick={(e) => {
                             e.stopPropagation();
-                            updateParams({ tags: tag, page: null });
+                            updateParams({ tags: tag, cursor: null });
                           }}
                           className="inline-flex items-center gap-0.5 rounded-sm bg-muted/60 px-1.5 py-0.5 text-[11px] text-muted-foreground font-mono hover:bg-primary/10 hover:text-primary cursor-pointer transition-colors"
                           title={`Filter by tag: ${tag}`}
@@ -717,16 +735,20 @@ export function LogsPage() {
         {totalCount > 0 && (
           <div className="flex items-center justify-between border-t pt-4 text-xs text-muted-foreground">
             <div>
-              Page <strong className="text-foreground">{pageParam}</strong> of{' '}
-              <strong className="text-foreground">{totalPages}</strong>
+              Showing{' '}
+              <strong className="text-foreground">{logsList.length}</strong> of{' '}
+              <strong className="text-foreground">
+                {totalCapped ? '10,000+' : totalCount}
+              </strong>{' '}
+              logs
             </div>
 
             <div className="flex items-center gap-2">
               <Button
                 variant="outline"
                 size="sm"
-                disabled={pageParam <= 1 || isFetching}
-                onClick={() => handlePageChange(pageParam - 1)}
+                disabled={!prevCursor || isFetching}
+                onClick={() => handleCursorChange(prevCursor)}
                 className="gap-1 text-xs"
               >
                 <ChevronLeft className="size-3.5" />
@@ -736,8 +758,8 @@ export function LogsPage() {
               <Button
                 variant="outline"
                 size="sm"
-                disabled={pageParam >= totalPages || isFetching}
-                onClick={() => handlePageChange(pageParam + 1)}
+                disabled={!nextCursor || isFetching}
+                onClick={() => handleCursorChange(nextCursor)}
                 className="gap-1 text-xs"
               >
                 Next
