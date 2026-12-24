@@ -43,6 +43,13 @@
       "when": 1798095977636,
       "tag": "0005_add_logs_search_vec",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798101026658,
+      "tag": "0006_nostalgic_kulan_gath",
+      "breakpoints": true
     }
   ]
 }

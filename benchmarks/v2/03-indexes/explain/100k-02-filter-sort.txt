@@ -1,0 +1,44 @@
+# 02-filter-sort (100k)
+# Why slow: Without a composite (user_id, date DESC, id DESC) or GIN tag/project index, Postgres scans all user rows, evaluates correlated EXISTS subqueries, and sorts before LIMIT 10.
+
+Limit  (cost=1.27..3174.28 rows=10 width=273) (actual time=0.977..3.142 rows=10 loops=1)
+  Buffers: shared hit=374 read=3
+  ->  Nested Loop Left Join  (cost=1.27..25385.42 rows=80 width=273) (actual time=0.975..3.137 rows=10 loops=1)
+        Join Filter: (l.project_id = p.id)
+        Buffers: shared hit=374 read=3
+        ->  Nested Loop Semi Join  (cost=1.27..25264.64 rows=80 width=260) (actual time=0.948..3.098 rows=10 loops=1)
+              Buffers: shared hit=373 read=3
+              ->  Nested Loop  (cost=0.57..22521.79 rows=2079 width=260) (actual time=0.326..0.631 rows=27 loops=1)
+                    Buffers: shared hit=168 read=3
+                    ->  Index Scan using logs_user_type_date_id_idx on logs l  (cost=0.42..22217.68 rows=11551 width=260) (actual time=0.269..0.483 rows=159 loops=1)
+                          Index Cond: ((user_id = '1'::bigint) AND (type = 'error'::text) AND (date >= '2025-01-01'::date) AND (date <= '2026-12-01'::date))
+                          Buffers: shared hit=158 read=3
+                    ->  Memoize  (cost=0.15..0.18 rows=1 width=8) (actual time=0.001..0.001 rows=0 loops=159)
+                          Cache Key: l.project_id
+                          Cache Mode: logical
+                          Hits: 153  Misses: 6  Evictions: 0  Overflows: 0  Memory Usage: 1kB
+                          Buffers: shared hit=10
+                          ->  Index Scan using projects_id_user_id_uq on projects pr  (cost=0.14..0.17 rows=1 width=8) (actual time=0.006..0.006 rows=0 loops=6)
+                                Index Cond: (id = l.project_id)
+                                Filter: (lower(name) = 'dev-log'::text)
+                                Rows Removed by Filter: 1
+                                Buffers: shared hit=10
+              ->  Nested Loop  (cost=0.70..1.31 rows=1 width=8) (actual time=0.091..0.091 rows=0 loops=27)
+                    Buffers: shared hit=205
+                    ->  Index Only Scan using logs_tags_log_id_tag_id_pk on logs_tags lt  (cost=0.42..0.71 rows=2 width=16) (actual time=0.076..0.076 rows=2 loops=27)
+                          Index Cond: (log_id = l.id)
+                          Heap Fetches: 0
+                          Buffers: shared hit=82
+                    ->  Index Scan using tags_pkey on tags t  (cost=0.28..0.30 rows=1 width=8) (actual time=0.007..0.007 rows=0 loops=41)
+                          Index Cond: (id = lt.tag_id)
+                          Filter: (lower(name) = 'postgres'::text)
+                          Rows Removed by Filter: 1
+                          Buffers: shared hit=123
+        ->  Materialize  (cost=0.00..2.50 rows=100 width=21) (actual time=0.002..0.003 rows=1 loops=10)
+              Buffers: shared hit=1
+              ->  Seq Scan on projects p  (cost=0.00..2.00 rows=100 width=21) (actual time=0.011..0.011 rows=1 loops=1)
+                    Buffers: shared hit=1
+Planning:
+  Buffers: shared hit=175
+Planning Time: 12.199 ms
+Execution Time: 3.431 ms

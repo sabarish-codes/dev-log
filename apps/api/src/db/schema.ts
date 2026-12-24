@@ -133,6 +133,17 @@ export const logs = pgTable(
   (table) => [
     index('logs_user_id_idx').on(table.userId),
     index('logs_project_id_idx').on(table.projectId),
+    index('logs_user_date_id_idx').on(
+      table.userId,
+      table.date.desc(),
+      table.id.desc(),
+    ),
+    index('logs_user_type_date_id_idx').on(
+      table.userId,
+      table.type,
+      table.date.desc(),
+      table.id.desc(),
+    ),
     unique('logs_id_user_id_uq').on(table.id, table.userId),
     foreignKey({
       columns: [table.projectId, table.userId],

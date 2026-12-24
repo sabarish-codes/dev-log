@@ -1,0 +1,2 @@
+CREATE INDEX "logs_user_date_id_idx" ON "logs" USING btree ("user_id","date" DESC,"id" DESC);--> statement-breakpoint
+CREATE INDEX "logs_user_type_date_id_idx" ON "logs" USING btree ("user_id","type","date" DESC,"id" DESC);

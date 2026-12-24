@@ -1,0 +1,30 @@
+# 01-search (100k)
+# Why slow: Full-text search using stored tsvector search_vec and GIN index (replaces ILIKE seq scan).
+
+Limit  (cost=198.22..198.24 rows=10 width=273) (actual time=38.138..38.144 rows=10 loops=1)
+  Buffers: shared hit=4710
+  ->  Sort  (cost=198.22..198.29 rows=28 width=273) (actual time=38.091..38.095 rows=10 loops=1)
+        Sort Key: l.date DESC, l.id DESC
+        Sort Method: top-N heapsort  Memory: 32kB
+        Buffers: shared hit=4710
+        ->  Hash Left Join  (cost=46.13..197.61 rows=28 width=273) (actual time=19.455..35.098 rows=5365 loops=1)
+              Hash Cond: (l.project_id = p.id)
+              Buffers: shared hit=4704
+              ->  Bitmap Heap Scan on logs l  (cost=42.88..194.29 rows=28 width=260) (actual time=18.343..31.654 rows=5365 loops=1)
+                    Recheck Cond: (search_vec @@ '''docker'':* & ''postgres'':*'::tsquery)
+                    Filter: (user_id = '1'::bigint)
+                    Rows Removed by Filter: 2319
+                    Heap Blocks: exact=4681
+                    Buffers: shared hit=4703
+                    ->  Bitmap Index Scan on logs_search_vec_gin_idx  (cost=0.00..42.88 rows=40 width=0) (actual time=17.437..17.438 rows=7684 loops=1)
+                          Index Cond: (search_vec @@ '''docker'':* & ''postgres'':*'::tsquery)
+                          Buffers: shared hit=22
+              ->  Hash  (cost=2.00..2.00 rows=100 width=21) (actual time=0.109..0.110 rows=100 loops=1)
+                    Buckets: 1024  Batches: 1  Memory Usage: 14kB
+                    Buffers: shared hit=1
+                    ->  Seq Scan on projects p  (cost=0.00..2.00 rows=100 width=21) (actual time=0.034..0.048 rows=100 loops=1)
+                          Buffers: shared hit=1
+Planning:
+  Buffers: shared hit=336 read=2
+Planning Time: 11.603 ms
+Execution Time: 39.229 ms
