@@ -53,6 +53,7 @@ export const getLogsQuerySchema = z.object({
     z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'to must be YYYY-MM-DD'),
   ),
   sort: z.enum(['newest', 'oldest']).default('newest'),
+  cursor: emptyToUndefined(z.string().trim().max(256)),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(50).default(10),
 });

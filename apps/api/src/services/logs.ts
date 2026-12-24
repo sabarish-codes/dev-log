@@ -2,6 +2,7 @@ import { and, asc, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm';
 import { db } from '../config/drizzle.js';
 import { logs, logsTags, projects, tags } from '../db/schema.js';
 import { AppError } from '../errors/AppError.js';
+import { z } from 'zod';
 
 export interface CreateLogInput {
   title: string;
@@ -117,6 +118,36 @@ export async function createLog(userId: number, input: CreateLogInput) {
   });
 }
 
+const COUNT_CAP = 10_000;
+
+const cursorSchema = z.object({
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  id: z.number().int().positive(),
+  sort: z.enum(['newest', 'oldest']),
+  dir: z.enum(['next', 'prev']),
+});
+
+export type LogCursor = z.infer<typeof cursorSchema>;
+
+export function encodeCursor(cursor: LogCursor): string {
+  return Buffer.from(JSON.stringify(cursor), 'utf8').toString('base64url');
+}
+
+export function decodeCursor(raw: string): LogCursor {
+  try {
+    const json = Buffer.from(raw, 'base64url').toString('utf8');
+    const parsed = JSON.parse(json);
+    const result = cursorSchema.safeParse(parsed);
+    if (!result.success) {
+      throw new AppError('Invalid cursor', 400);
+    }
+    return result.data;
+  } catch (err) {
+    if (err instanceof AppError) throw err;
+    throw new AppError('Invalid cursor', 400);
+  }
+}
+
 export interface GetLogsParams {
   q?: string;
   type?: 'bug' | 'error' | 'config' | 'discovery';
@@ -125,6 +156,7 @@ export interface GetLogsParams {
   from?: string;
   to?: string;
   sort?: 'newest' | 'oldest';
+  cursor?: string;
   page?: number;
   limit?: number;
 }
@@ -215,53 +247,133 @@ export async function getLogs(userId: number, params: GetLogsParams) {
   if (params.to) {
     conditions.push(lte(logs.date, params.to));
   }
-  const whereClause = and(...conditions);
-  // 3. Sort (newest vs oldest with id as stable tiebreaker)
-  const isOldest = params.sort === 'oldest';
-  const orderBy = isOldest
+  const sort: 'newest' | 'oldest' =
+    params.sort === 'oldest' ? 'oldest' : 'newest';
+  const isOldest = sort === 'oldest';
+  const limit = Math.min(50, Math.max(1, params.limit || 10));
+  const page = Math.max(1, params.page || 1);
+
+  const countWhereClause = and(...conditions);
+
+  let decodedCursor: LogCursor | null = null;
+  if (params.cursor) {
+    decodedCursor = decodeCursor(params.cursor);
+    if (decodedCursor.sort !== sort) {
+      throw new AppError('Cursor sort does not match query sort', 400);
+    }
+  }
+
+  const isPrev = decodedCursor?.dir === 'prev';
+  if (decodedCursor) {
+    // Going forward on newest OR backward on oldest uses <; opposite uses >
+    const useLessThan = (!isOldest && !isPrev) || (isOldest && isPrev);
+
+    if (useLessThan) {
+      conditions.push(
+        sql`(${logs.date}, ${logs.id}) < (${decodedCursor.date}, ${decodedCursor.id})`,
+      );
+    } else {
+      conditions.push(
+        sql`(${logs.date}, ${logs.id}) > (${decodedCursor.date}, ${decodedCursor.id})`,
+      );
+    }
+  }
+
+  const listWhereClause = and(...conditions);
+
+  // Reverse ORDER BY when fetching previous page, then reverse rows back
+  const useAscOrder = (isOldest && !isPrev) || (!isOldest && isPrev);
+  const orderBy = useAscOrder
     ? [asc(logs.date), asc(logs.id)]
     : [desc(logs.date), desc(logs.id)];
-  // 4. Pagination
-  const page = Math.max(1, params.page || 1);
-  const limit = Math.min(50, Math.max(1, params.limit || 10));
-  const offset = (page - 1) * limit;
-  // Run COUNT and List query
-  const [[countResult], rows] = await Promise.all([
-    db
-      .select({ total: sql<number>`count(*)::int` })
-      .from(logs)
-      .where(whereClause),
-    db
-      .select({
-        id: logs.id,
-        userId: logs.userId,
-        projectId: logs.projectId,
-        project: projects.name,
-        title: logs.title,
-        type: logs.type,
-        errorMsg: logs.errorMsg,
-        whatHappened: logs.whatHappened,
-        fixTakeaway: logs.fixTakeaway,
-        link: logs.link,
-        date: logs.date,
-        timespentMinutes: logs.timespentMinutes,
-        createdAt: logs.createdAt,
-        updatedAt: logs.updatedAt,
-      })
-      .from(logs)
-      .leftJoin(projects, eq(logs.projectId, projects.id))
-      .where(whereClause)
-      .orderBy(...orderBy)
-      .limit(limit)
-      .offset(offset),
+
+  const listQuery = db
+    .select({
+      id: logs.id,
+      userId: logs.userId,
+      projectId: logs.projectId,
+      project: projects.name,
+      title: logs.title,
+      type: logs.type,
+      errorMsg: logs.errorMsg,
+      whatHappened: logs.whatHappened,
+      fixTakeaway: logs.fixTakeaway,
+      link: logs.link,
+      date: logs.date,
+      timespentMinutes: logs.timespentMinutes,
+      createdAt: logs.createdAt,
+      updatedAt: logs.updatedAt,
+    })
+    .from(logs)
+    .leftJoin(projects, eq(logs.projectId, projects.id))
+    .where(listWhereClause)
+    .orderBy(...orderBy);
+
+  const countSubquery = db
+    .select({ one: sql<number>`1` })
+    .from(logs)
+    .where(countWhereClause)
+    .limit(COUNT_CAP + 1)
+    .as('capped_logs');
+
+  const [[countResult], fetchedRows] = await Promise.all([
+    db.select({ total: sql<number>`count(*)::int` }).from(countSubquery),
+    decodedCursor
+      ? listQuery.limit(limit + 1)
+      : listQuery.limit(limit).offset((page - 1) * limit),
   ]);
-  const total = countResult?.total ?? 0;
+
+  const rawTotal = countResult?.total ?? 0;
+  const totalCapped = rawTotal > COUNT_CAP;
+  const total = totalCapped ? COUNT_CAP : rawTotal;
+
+  let rows = fetchedRows;
+  let hasNext = false;
+  let hasPrev = false;
+
+  if (decodedCursor) {
+    const hasMoreInDir = fetchedRows.length > limit;
+    rows = hasMoreInDir ? fetchedRows.slice(0, limit) : fetchedRows;
+    if (isPrev) {
+      rows = [...rows].reverse();
+      hasPrev = hasMoreInDir;
+      hasNext = rows.length > 0;
+    } else {
+      hasNext = hasMoreInDir;
+      hasPrev = rows.length > 0;
+    }
+  } else {
+    hasNext = page * limit < rawTotal;
+    hasPrev = page > 1 && rows.length > 0;
+  }
+
+  const nextCursor =
+    hasNext && rows.length > 0
+      ? encodeCursor({
+          date: String(rows[rows.length - 1].date).slice(0, 10),
+          id: rows[rows.length - 1].id,
+          sort,
+          dir: 'next',
+        })
+      : null;
+
+  const prevCursor =
+    hasPrev && rows.length > 0
+      ? encodeCursor({
+          date: String(rows[0].date).slice(0, 10),
+          id: rows[0].id,
+          sort,
+          dir: 'prev',
+        })
+      : null;
+
   if (rows.length === 0) {
     return {
       data: [],
-      meta: { total, page, limit },
+      meta: { total, totalCapped, page, limit, nextCursor, prevCursor },
     };
   }
+
   // 5. Batch-fetch tags for the page in 1 single query
   const logIds = rows.map((r) => r.id);
   const tagRows = await db
@@ -272,19 +384,22 @@ export async function getLogs(userId: number, params: GetLogsParams) {
     .from(logsTags)
     .innerJoin(tags, eq(logsTags.tagId, tags.id))
     .where(inArray(logsTags.logId, logIds));
+
   const tagsByLogId = new Map<number, string[]>();
   for (const tr of tagRows) {
     const list = tagsByLogId.get(tr.logId) || [];
     list.push(tr.tagName);
     tagsByLogId.set(tr.logId, list);
   }
+
   const logsWithTags = rows.map((r) => ({
     ...r,
     tags: tagsByLogId.get(r.id) || [],
   }));
+
   return {
     data: logsWithTags,
-    meta: { total, page, limit },
+    meta: { total, totalCapped, page, limit, nextCursor, prevCursor },
   };
 }
 

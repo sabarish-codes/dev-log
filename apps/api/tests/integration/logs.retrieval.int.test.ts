@@ -148,7 +148,7 @@ describe('Logs Retrieval: search, filter, sort, pagination', () => {
       .get('/api/v1/logs?sort=newest&page=1&limit=2')
       .set('Authorization', `Bearer ${accessToken}`);
     expect(newest.status).toBe(200);
-    expect(newest.body.meta).toEqual({ total: 3, page: 1, limit: 2 });
+    expect(newest.body.meta).toMatchObject({ total: 3, page: 1, limit: 2 });
     expect(newest.body.data).toHaveLength(2);
     expect(newest.body.data[0].date.slice(0, 10)).toBe('2026-11-10');
 
@@ -161,13 +161,66 @@ describe('Logs Retrieval: search, filter, sort, pagination', () => {
       .get('/api/v1/logs?sort=newest&page=2&limit=2')
       .set('Authorization', `Bearer ${accessToken}`);
     expect(page2.body.data).toHaveLength(1);
-    expect(page2.body.meta).toEqual({ total: 3, page: 2, limit: 2 });
+    expect(page2.body.meta).toMatchObject({ total: 3, page: 2, limit: 2 });
 
     const pastEnd = await request(app)
       .get('/api/v1/logs?sort=newest&page=5&limit=2')
       .set('Authorization', `Bearer ${accessToken}`);
     expect(pastEnd.status).toBe(200);
     expect(pastEnd.body.data).toEqual([]);
-    expect(pastEnd.body.meta).toEqual({ total: 3, page: 5, limit: 2 });
+    expect(pastEnd.body.meta).toMatchObject({ total: 3, page: 5, limit: 2 });
+  });
+
+  it('supports keyset cursor pagination forward/back, filters, and rejects bad cursors with 400', async () => {
+    const { accessToken } = await createAndLoginUser(app);
+    await seedRetrievalLogs(accessToken);
+
+    // Page 1 (limit=2, newest)
+    const p1 = await request(app)
+      .get('/api/v1/logs?sort=newest&limit=2')
+      .set('Authorization', `Bearer ${accessToken}`);
+    expect(p1.status).toBe(200);
+    expect(p1.body.data).toHaveLength(2);
+    expect(p1.body.meta.prevCursor).toBeNull();
+    expect(p1.body.meta.nextCursor).toEqual(expect.any(String));
+    expect(p1.body.meta.totalCapped).toBe(false);
+
+    // Forward to Page 2 using nextCursor
+    const p2 = await request(app)
+      .get(`/api/v1/logs?sort=newest&limit=2&cursor=${p1.body.meta.nextCursor}`)
+      .set('Authorization', `Bearer ${accessToken}`);
+    expect(p2.status).toBe(200);
+    expect(p2.body.data).toHaveLength(1);
+    expect(p2.body.meta.nextCursor).toBeNull();
+    expect(p2.body.meta.prevCursor).toEqual(expect.any(String));
+
+    // No duplicate or skipped rows across pages
+    const allIds = [
+      ...p1.body.data.map((r: { id: number }) => r.id),
+      ...p2.body.data.map((r: { id: number }) => r.id),
+    ];
+    expect(new Set(allIds).size).toBe(3);
+
+    // Backward to Page 1 using prevCursor
+    const backToP1 = await request(app)
+      .get(`/api/v1/logs?sort=newest&limit=2&cursor=${p2.body.meta.prevCursor}`)
+      .set('Authorization', `Bearer ${accessToken}`);
+    expect(backToP1.status).toBe(200);
+    expect(backToP1.body.data.map((r: { id: number }) => r.id)).toEqual(
+      p1.body.data.map((r: { id: number }) => r.id),
+    );
+    expect(backToP1.body.meta.prevCursor).toBeNull();
+
+    // Bad cursor -> 400
+    const badCursor = await request(app)
+      .get('/api/v1/logs?cursor=not-a-valid-cursor')
+      .set('Authorization', `Bearer ${accessToken}`);
+    expect(badCursor.status).toBe(400);
+
+    // Cursor sort mismatch -> 400
+    const mismatchCursor = await request(app)
+      .get(`/api/v1/logs?sort=oldest&cursor=${p1.body.meta.nextCursor}`)
+      .set('Authorization', `Bearer ${accessToken}`);
+    expect(mismatchCursor.status).toBe(400);
   });
 });

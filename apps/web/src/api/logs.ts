@@ -46,6 +46,7 @@ export interface GetLogsQueryParams {
   from?: string; // YYYY-MM-DD
   to?: string; // YYYY-MM-DD
   sort?: 'newest' | 'oldest';
+  cursor?: string;
   page?: number;
   limit?: number;
 }
@@ -54,8 +55,11 @@ export interface LogsResponse {
   data: LogItem[];
   meta: {
     total: number;
+    totalCapped?: boolean;
     page: number;
     limit: number;
+    nextCursor: string | null;
+    prevCursor: string | null;
   };
 }
 
