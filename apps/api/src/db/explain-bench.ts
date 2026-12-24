@@ -85,10 +85,11 @@ async function main() {
                l.timespent_minutes, l.created_at, l.updated_at
         FROM logs l
         LEFT JOIN projects p ON l.project_id = p.id
-        WHERE l.user_id = $1
-  AND (l.date, l.id) < ('2025-06-01', 50000)
-ORDER BY l.date DESC, l.id DESC
-LIMIT 10
+            WHERE l.user_id = $1
+          AND l.date <= '2025-06-01'
+          AND (l.date < '2025-06-01' OR (l.date = '2025-06-01' AND l.id < 50000))
+        ORDER BY l.date DESC, l.id DESC
+        LIMIT 10
       `,
       params: [heavyUserId],
     },

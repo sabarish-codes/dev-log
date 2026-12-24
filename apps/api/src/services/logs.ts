@@ -270,11 +270,11 @@ export async function getLogs(userId: number, params: GetLogsParams) {
 
     if (useLessThan) {
       conditions.push(
-        sql`(${logs.date}, ${logs.id}) < (${decodedCursor.date}, ${decodedCursor.id})`,
+        sql`(${logs.date} <= ${decodedCursor.date} and (${logs.date} < ${decodedCursor.date} or (${logs.date} = ${decodedCursor.date} and ${logs.id} < ${decodedCursor.id})))`,
       );
     } else {
       conditions.push(
-        sql`(${logs.date}, ${logs.id}) > (${decodedCursor.date}, ${decodedCursor.id})`,
+        sql`(${logs.date} >= ${decodedCursor.date} and (${logs.date} > ${decodedCursor.date} or (${logs.date} = ${decodedCursor.date} and ${logs.id} > ${decodedCursor.id})))`,
       );
     }
   }
