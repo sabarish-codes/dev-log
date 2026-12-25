@@ -48,6 +48,7 @@ services:
       JWT_ACCESS_EXPIRES_IN: 1h
       REFRESH_TOKEN_TTL_DAYS: 7
       DISABLE_RATE_LIMIT: 'true'
+      CACHE_ENABLED: '${CACHE_ENABLED:-true}'
     deploy:
       resources:
         limits:

@@ -8,9 +8,24 @@ export default [
       'build/**',
       'coverage/**',
       '.turbo/**',
-      'benchmarks/**/*.{js,mjs,ts}',
+      'benchmarks/**/*.ts',
     ],
   },
 
   eslint.configs.recommended,
+
+  {
+    files: ['benchmarks/**/*.{js,mjs}'],
+    languageOptions: {
+      globals: {
+        console: 'readonly',
+        process: 'readonly',
+        setTimeout: 'readonly',
+        setInterval: 'readonly',
+        clearInterval: 'readonly',
+        fetch: 'readonly',
+        __ENV: 'readonly',
+      },
+    },
+  },
 ];
