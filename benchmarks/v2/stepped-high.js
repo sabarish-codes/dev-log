@@ -66,7 +66,7 @@ function buildScenarios() {
         timeUnit: '1s',
         duration: '45s',
         startTime: `${idx * 50}s`, // 45s stage + 5s pause
-        preAllocatedVUs: Math.max(4, rate * 3),
+        preAllocatedVUs: Math.min(MAX_VUS, Math.max(4, rate * 3)),
         maxVUs: MAX_VUS,
       };
     });
