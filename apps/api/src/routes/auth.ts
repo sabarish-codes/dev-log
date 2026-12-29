@@ -3,6 +3,7 @@ import { z } from 'zod';
 import * as authController from '../controllers/auth.js';
 import { validate } from '../middleware/validate.js';
 import { requireAuth } from '../middleware/auth.js';
+import { authRateLimiter } from '../middleware/rateLimit.js';
 
 export const authRouter: Router = Router();
 
@@ -14,6 +15,7 @@ const registerSchema = z.object({
 
 authRouter.post(
   '/register',
+  authRateLimiter,
   validate({ body: registerSchema }),
   authController.register,
 );
@@ -25,6 +27,7 @@ const loginSchema = z.object({
 
 authRouter.post(
   '/login',
+  authRateLimiter,
   validate({ body: loginSchema }),
   authController.login,
 );

@@ -2,8 +2,8 @@ import { env } from '../config/env.js';
 import { cacheHitsTotal, cacheMissesTotal } from '../config/metrics.js';
 import { redis } from '../config/redis.js';
 
-export const CACHE_TTL_SECONDS = 300;
-const REDIS_TIMEOUT_MS = 150;
+export const CACHE_TTL_SECONDS = env.CACHE_TTL_SECONDS;
+const REDIS_TIMEOUT_MS = env.REDIS_OP_TIMEOUT_MS;
 
 export type CacheResource = 'logs' | 'stats' | 'projects' | 'tags';
 
