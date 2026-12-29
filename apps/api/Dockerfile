@@ -27,4 +27,6 @@ WORKDIR /app
 
 COPY --from=build /app/deploy ./
 
+COPY --from=build /app/apps/api/src/db/migrations ./src/db/migrations
+
 CMD ["node", "dist/server.js"]
