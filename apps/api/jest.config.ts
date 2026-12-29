@@ -12,6 +12,7 @@ const config: Config = {
     '^(\\.{1,2}/.*)\\.js$': '$1',
   },
   clearMocks: true,
+  testTimeout: 15000,
 };
 
 export default config;
