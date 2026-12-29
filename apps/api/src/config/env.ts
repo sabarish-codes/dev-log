@@ -30,6 +30,18 @@ const envSchema = z.object({
     .enum(['true', 'false'])
     .default('true')
     .transform((v) => v === 'true'),
+
+  CACHE_TTL_SECONDS: z.coerce.number().int().positive().default(300),
+  REDIS_OP_TIMEOUT_MS: z.coerce.number().int().positive().default(150),
+
+  RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(60_000),
+  RATE_LIMIT_MAX: z.coerce.number().int().positive().default(120),
+  AUTH_RATE_LIMIT_WINDOW_MS: z.coerce
+    .number()
+    .int()
+    .positive()
+    .default(900_000),
+  AUTH_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(15),
 });
 
 const result = envSchema.safeParse(process.env);
